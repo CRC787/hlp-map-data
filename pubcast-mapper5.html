@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Historic London Pubcast Mapper</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root { --bg:#1a1a1a; --panel:#2d2d2d; --panel2:#333; --border:#444; --accent:#8B4513; --accent2:#CD853F; --text:#e0e0e0; --muted:#bbb; }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+    .container{display:flex;height:100vh}
+    .sidebar{width:400px;background:var(--panel);border-right:2px solid var(--border);display:flex;flex-direction:column}
+    .header{padding:20px;background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);color:white;text-align:center}
+    .header h1{margin:0;font-size:1.35rem}
+    .header p{margin:6px 0 0;font-size:.92rem;opacity:.95}
+    .controls{padding:15px;background:var(--panel2);border-bottom:1px solid var(--border)}
+    .filter-group{margin-bottom:14px}
+    .filter-group label{display:block;margin-bottom:6px;font-size:.9rem;color:#ccc}
+    select,input[type="text"]{width:100%;padding:8px;border:1px solid #555;border-radius:6px;background:#444;color:var(--text);font-size:.92rem}
+    .stats{background:var(--accent);color:white;padding:10px 15px;text-align:center}
+    #pubCount{margin-bottom:6px}
+    .selected-count{background:var(--accent2);color:#1a1a1a;padding:5px 10px;border-radius:15px;font-size:.8rem;font-weight:700;display:inline-block}
+    .pub-list{flex:1;overflow-y:auto;padding:10px}
+    .pub-item{background:#3d3d3d;margin:8px 0;padding:12px;border-radius:8px;border:2px solid transparent;cursor:pointer;transition:all .2s}
+    .pub-item:hover{background:#4d4d4d;border-color:var(--accent)}
+    .pub-item.selected{border-color:var(--accent2);background:#4a3426}
+    .pub-name{font-weight:700;color:var(--accent2)}
+    .pub-details{font-size:.82rem;color:#bbb;margin-top:4px}
+    .route-controls{padding:15px;background:var(--panel2);border-top:1px solid var(--border)}
+    .btn{width:100%;padding:10px;margin:5px 0;border:none;border-radius:6px;cursor:pointer;font-size:.95rem}
+    .btn-primary{background:var(--accent);color:white}
+    .btn-secondary{background:#555;color:white}
+    .map-container{flex:1;position:relative}
+    #map{height:100%;width:100%}
+
+    /* About panel at bottom */
+    .about-panel{
+       position:absolute; left:0; right:0; bottom:0;
+  background:rgba(20,20,20,0.97); border-top:2px solid var(--border);
+  padding:12px 14px; display:none;
+  z-index:10000;
+  pointer-events:auto;
+    }
+    /* Make sure map is below the panel */
+#map {
+  z-index:0;
+}
+    .about-inner{
+      max-width:1200px; margin:0 auto; display:flex; gap:12px; align-items:flex-start;
+    }
+    .about-title{font-weight:700; color:var(--accent2); margin:0 0 6px 0}
+    .about-text{line-height:1.45; color:#e8e8e8; white-space:pre-wrap}
+    .about-meta{font-size:.85rem; color:#bbb; margin-bottom:6px}
+    .about-actions{margin-left:auto}
+    .btn-small{
+      padding:8px 12px; border-radius:6px; border:1px solid #666; background:#333; color:#eee; cursor:pointer;
+    }
+    .btn-small:hover{background:#3e3e3e}
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="sidebar">
+    <div class="header">
+      <h1>🍺 Historic London Pubcast</h1>
+      <p>Interactive Pub Mapper & Route Planner</p>
+    </div>
+
+    <div class="controls">
+      <div class="filter-group">
+        <label for="tubeFilter">Filter by Tube Stations:</label>
+        <select id="tubeFilter" multiple size="5"></select>
+      </div>
+      <div class="filter-group">
+        <label for="areaFilter">Filter by Areas:</label>
+        <select id="areaFilter" multiple size="5"></select>
+      </div>
+      <div class="filter-group">
+        <label for="searchFilter">Search Pubs:</label>
+        <input type="text" id="searchFilter" placeholder="Type pub name…">
+      </div>
+    </div>
+
+    <div class="stats">
+      <div id="pubCount">0 pubs shown</div>
+      <div class="selected-count" id="selectedCount" style="display:none;">0 selected</div>
+    </div>
+
+    <div class="pub-list" id="pubList"></div>
+
+    <div class="route-controls">
+      <button class="btn btn-primary" id="createRoute" title="(placeholder)">Create Pub Crawl Route</button>
+      <button class="btn btn-secondary" id="clearSelection">Clear Selection</button>
+      <button class="btn btn-secondary" id="exportGoogleMaps" title="(placeholder)">Export to Google Maps</button>
+    </div>
+  </div>
+
+  <div class="map-container">
+    <div id="map"></div>
+
+    <!-- Bottom About panel -->
+    <div id="aboutPanel" class="about-panel" aria-live="polite">
+      <div class="about-inner">
+        <div style="flex:1 1 auto">
+          <div id="aboutTitle" class="about-title">About this pub</div>
+          <div id="aboutMeta" class="about-meta"></div>
+          <div id="aboutText" class="about-text">Select a pub from the list or map to see details.</div>
+        </div>
+        <div class="about-actions">
+          <button id="aboutClear" class="btn-small" title="Hide this panel">Clear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<script>
+// ✅ Your GitHub RAW CSV URL:
+const csvUrl = "https://raw.githubusercontent.com/CRC787/hlp-map-data/main/Historic%20London%20Pubcast%20Pubs%20-%20Historic%20London%20Pubcast%20Pubs.csv";
+let pubs = [], filteredPubs = [], selectedPubs = [], markers = [], map;
+
+// --- header normalization + flexible mapping ---
+function normKey(k){ return (k||"").toString().trim().toLowerCase().replace(/[^a-z0-9]+/g,''); }
+
+const FIELD_ALIASES = {
+  episode:   ["episode","ep","sxe","seasonepisode"],
+  name:      ["pub","pubname","name","pubtitle","title","pubname"],
+  tube:      ["tube","nearesttube","station","neareststation","tubestation","nearestunderground"],
+  street:    ["street","address","addr","road"],
+  area:      ["area","neighborhood","neighbourhood","district","borough"],
+  postcode:  ["postcode","postcodeuk","post code","postalcode","zip","zipcode","zip code"],
+  website:   ["website","url","link","weblink"],
+  lat:       ["latitude","lat"],
+  lng:       ["longitude","lng","lon","long"],
+  about:     ["aboutthepub","about","description","notes","blurb","summary"]
+};
+
+function buildKeyMap(fields){
+  const map = {}; // canonical -> actual header key
+  const normFields = {};
+  fields.forEach(f => normFields[normKey(f)] = f);
+
+  for (const canon in FIELD_ALIASES){
+    const candidates = FIELD_ALIASES[canon].map(normKey);
+    for (const c of candidates){
+      if (normFields[c]) { map[canon] = normFields[c]; break; }
+    }
+  }
+  return map;
+}
+
+function normalizeRow(row, keyMap){
+  const val = (k)=> (k && row[k] != null) ? String(row[k]).trim() : "";
+  const toNum = (s)=> {
+    const n = parseFloat(String(s).replace(/[, ]+/g,''));
+    return Number.isFinite(n) ? n : NaN;
+  };
+  return {
+    episode:  val(keyMap.episode),
+    name:     val(keyMap.name),
+    tube:     val(keyMap.tube),
+    street:   val(keyMap.street),
+    area:     val(keyMap.area),
+    postcode: val(keyMap.postcode),
+    website:  val(keyMap.website),
+    lat:      toNum(val(keyMap.lat)),
+    lng:      toNum(val(keyMap.lng)),
+    about:    val(keyMap.about)
+  };
+}
+
+// --- map + ui ---
+function initMap(){
+  map = L.map('map').setView([51.5074,-0.1278],12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{ attribution:'© OpenStreetMap' }).addTo(map);
+  updateDisplay();
+}
+
+function populateFilters(){
+  const tubeSel = document.getElementById('tubeFilter');
+  const areaSel = document.getElementById('areaFilter');
+  tubeSel.innerHTML = ""; areaSel.innerHTML = "";
+  [...new Set(pubs.map(p=>p.tube).filter(Boolean))].sort().forEach(t=>{
+    const o = document.createElement('option'); o.value=t; o.textContent=t; tubeSel.appendChild(o);
+  });
+  [...new Set(pubs.map(p=>p.area).filter(Boolean))].sort().forEach(a=>{
+    const o = document.createElement('option'); o.value=a; o.textContent=a; areaSel.appendChild(o);
+  });
+}
+
+function getMultiValues(sel){ return [...sel.selectedOptions].map(o=>o.value); }
+function applyFilters(){
+  const tubes=getMultiValues(document.getElementById('tubeFilter'));
+  const areas=getMultiValues(document.getElementById('areaFilter'));
+  const search=(document.getElementById('searchFilter').value||"").toLowerCase();
+  filteredPubs = pubs.filter(p=>{
+    const mt=!tubes.length||tubes.includes(p.tube);
+    const ma=!areas.length||areas.includes(p.area);
+    const ms=!search||(p.name||"").toLowerCase().includes(search);
+    return mt&&ma&&ms;
+  });
+  updateDisplay();
+}
+
+function updateDisplay(){ addMarkers(); renderList(); updateCounts(); }
+
+function addMarkers(){
+  markers.forEach(m=>map.removeLayer(m)); markers=[];
+  filteredPubs.forEach((p,i)=>{
+    let {lat,lng}=p;
+    if(!Number.isFinite(lat)||!Number.isFinite(lng)){
+      // placeholder near central London if coords not provided
+      lat=51.507+(Math.random()-0.5)*0.10;
+      lng=-0.127+(Math.random()-0.5)*0.10;
+    }
+    const marker=L.marker([lat,lng]).bindPopup(`<b>${p.name||"Unnamed Pub"}</b><br>${[p.street,p.area].filter(Boolean).join(", ")}`);
+    marker.on('click',()=>{ toggleSelect(i); showAbout(p); });
+    marker.addTo(map); markers.push(marker);
+  });
+}
+
+function renderList(){
+  const list=document.getElementById('pubList'); list.innerHTML='';
+  filteredPubs.forEach((p,i)=>{
+    const div=document.createElement('div');
+    div.className='pub-item'+(selectedPubs.includes(i)?' selected':'');
+    const info=[p.episode,p.tube].filter(Boolean).join(' • ');
+    div.innerHTML=`<div class="pub-name">${p.name||"Unnamed Pub"}</div><div class="pub-details">${info||"&nbsp;"}</div>`;
+    div.onclick=()=>{ toggleSelect(i); showAbout(p); };
+    list.appendChild(div);
+  });
+}
+
+function updateCounts(){
+  document.getElementById('pubCount').textContent=`${filteredPubs.length} pubs shown`;
+  const sc=document.getElementById('selectedCount');
+  if(selectedPubs.length){sc.textContent=`${selectedPubs.length} selected`; sc.style.display='inline-block';}
+  else sc.style.display='none';
+}
+
+function toggleSelect(i){
+  const idx=selectedPubs.indexOf(i);
+  if(idx>-1) selectedPubs.splice(idx,1); else selectedPubs.push(i);
+  renderList(); // visual highlight
+}
+
+// --- About panel logic ---
+const aboutPanel = document.getElementById('aboutPanel');
+const aboutTitle = document.getElementById('aboutTitle');
+const aboutMeta  = document.getElementById('aboutMeta');
+const aboutText  = document.getElementById('aboutText');
+document.getElementById('aboutClear').addEventListener('click', () => {
+  aboutPanel.style.display='none';
+  aboutTitle.textContent = 'About this pub';
+  aboutMeta.textContent = '';
+  aboutText.textContent = 'Select a pub from the list or map to see details.';
+});
+
+function showAbout(p){
+  aboutTitle.textContent = p.name || 'About this pub';
+  const metaBits = [];
+  if (p.episode) metaBits.push(p.episode);
+  if (p.tube) metaBits.push(`Tube: ${p.tube}`);
+  if (p.area) metaBits.push(p.area);
+  aboutMeta.textContent = metaBits.join(' • ');
+  aboutText.textContent = p.about || 'No description yet.';
+  aboutPanel.style.display='block';
+}
+
+// --- clear selection button in sidebar ---
+document.getElementById('clearSelection').addEventListener('click',()=>{
+  selectedPubs=[];
+  document.getElementById('tubeFilter').selectedIndex=-1;
+  document.getElementById('areaFilter').selectedIndex=-1;
+  document.getElementById('searchFilter').value='';
+  applyFilters();
+});
+
+// --- load CSV ---
+Papa.parse(csvUrl, {
+  download: true,
+  header: true,
+  skipEmptyLines: true,
+  complete: function(results) {
+    const fields = (results.meta && results.meta.fields) ? results.meta.fields : [];
+    const keyMap = buildKeyMap(fields);
+    const rows = (results.data||[]).filter(r => Object.values(r).some(v => (v ?? '').toString().trim() !== ''));
+    pubs = rows.map(r => normalizeRow(r, keyMap))
+               .filter(p => Object.values(p).some(v => (v ?? '').toString().trim() !== ''));
+
+    filteredPubs = [...pubs];
+    initMap();
+    populateFilters();
+
+    console.log("CSV fields:", fields);
+    console.log("Header mapping:", keyMap);
+    console.log(`Loaded pubs: ${pubs.length}`);
+  },
+  error: function(err) {
+    console.error("CSV load failed:", err);
+    alert("CSV load failed. Double-check the GitHub RAW URL and repo visibility.");
+  }
+});
+</script>
+</body>
+</html>
+
